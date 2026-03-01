@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Hornet Escape - 미사일 회피</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #87CEEB;
+            overflow: hidden;
+            touch-action: none;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        canvas {
+            display: block;
+        }
+        #game-over-ui {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 20px 40px;
+            border-radius: 15px;
+            text-align: center;
+            display: none;
+            z-index: 1000;
+            font-family: 'Arial', sans-serif;
+            border: 2px solid #ff4444;
+        }
+        #game-over-ui h1 { color: #ff4444; margin-top: 0; }
+        #game-over-ui button {
+            background: #ffffff;
+            border: none;
+            padding: 10px 20px;
+            font-size: 18px;
+            font-weight: bold;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-over-ui">
+        <h1>GAME OVER</h1>
+        <p>예토전생 하시겠습니까?</p>
+        <button onclick="location.reload()">다시 시작</button>
+    </div>
+    <script>
+        const config = {
+            type: Phaser.AUTO,
+            width: window.innerWidth,
+            height: window.innerHeight,
+            backgroundColor: '#87CEEB',
+            physics: {
+                default: 'arcade',
+                arcade: { gravity: { y: 0 }, debug: false }
+            },
+            scale: {
+                mode: Phaser.Scale.RESIZE,
+                autoCenter: Phaser.Scale.CENTER_BOTH
+            },
+            scene: {
+                preload: preload,
+                create: create,
+                update: update
+            }
+        };
+
+        const game = new Phaser.Game(config);
+
+        let player;
+        let missiles;
+        let score = 0;
+        let scoreText;
+        let clouds;
+        let gameOver = false;
+        let warningGraphics;
+
+        function preload() {}
+
+        function create() {
+            const self = this;
+
+            // 1. Background Clouds
+            clouds = this.physics.add.group();
+            this.time.addEvent({
+                delay: 1500,
+                callback: spawnCloud,
+                callbackScope: this,
+                loop: true
+            });
+
+            // 2. Player (F/A-18 Style)
+            player = this.add.graphics();
+            player.fillStyle(0x0047AB, 1);
+            player.fillTriangle(30, 0, 0, 15, 0, -15);
+            player.lineStyle(2, 0xFFFFFF, 0.8);
+            player.strokeTriangle(30, 0, 0, 15, 0, -15);
+            
+            this.playerContainer = this.add.container(100, config.height / 2, [player]);
+            this.physics.world.enable(this.playerContainer);
+            this.playerContainer.body.setCircle(15, 0, -15);
+            this.playerContainer.body.setCollideWorldBounds(true);
+
+            // 3. Missiles
+            missiles = this.physics.add.group();
+            this.time.addEvent({
+                delay: 1000,
+                callback: spawnMissile,
+                callbackScope: this,
+                loop: true
+            });
+
+            // 4. Score
+            scoreText = this.add.text(20, 40, 'Score: 0', {
+                fontSize: '24px',
+                fontFamily: 'Arial',
+                fill: '#ffffff',
+                stroke: '#000000',
+                strokeThickness: 4
+            }).setDepth(100);
+
+            // 5. Warning
+            warningGraphics = this.add.graphics();
+            warningGraphics.lineStyle(10, 0xff0000, 1);
+            warningGraphics.strokeRect(5, 5, window.innerWidth - 10, window.innerHeight - 10);
+            warningGraphics.setAlpha(0);
+            warningGraphics.setDepth(90);
+
+            // 6. Touch & Drag Control
+            this.input.on('pointermove', function (pointer) {
+                if (!gameOver) {
+                    this.tweens.add({
+                        targets: self.playerContainer,
+                        x: pointer.x,
+                        y: pointer.y,
+                        duration: 80,
+                        ease: 'Linear'
+                    });
+                }
+            }, this);
+
+            // 7. Collision
+            this.physics.add.overlap(this.playerContainer, missiles, hitMissile, null, this);
+        }
+
+        function update() {
+            if (gameOver) return;
+
+            score += 1;
+            scoreText.setText('Score: ' + Math.floor(score / 10));
+
+            let closeWarning = false;
+            missiles.getChildren().forEach(missile => {
+                if (missile.x > 0 && missile.x < window.innerWidth && 
+                    Phaser.Math.Distance.Between(this.playerContainer.x, this.playerContainer.y, missile.x, missile.y) < 250) {
+                    closeWarning = true;
+                }
+                if (missile.x < -100) missile.destroy();
+            });
+
+            if (closeWarning) {
+                warningGraphics.setAlpha(Math.abs(Math.sin(this.time.now / 150)));
+            } else {
+                warningGraphics.setAlpha(0);
+            }
+
+            clouds.getChildren().forEach(cloud => {
+                if (cloud.x < -200) cloud.destroy();
+            });
+        }
+
+        function spawnCloud() {
+            const y = Phaser.Math.Between(0, window.innerHeight);
+            const cloudGraphics = this.add.graphics();
+            cloudGraphics.fillStyle(0xffffff, 0.4);
+            cloudGraphics.fillEllipse(0, 0, 100, 40);
+            cloudGraphics.fillEllipse(20, -15, 60, 30);
+            
+            const cloud = this.add.container(window.innerWidth + 100, y, [cloudGraphics]);
+            this.physics.world.enable(cloud);
+            cloud.body.setVelocityX(-100 - Math.random() * 50);
+            clouds.add(cloud);
+        }
+
+        function spawnMissile() {
+            if (gameOver) return;
+            const y = Phaser.Math.Between(50, window.innerHeight - 50);
+            const mG = this.add.graphics();
+            mG.fillStyle(0xff0000, 1);
+            mG.fillRect(0, -5, 40, 10);
+            mG.fillStyle(0x000000, 1);
+            mG.fillTriangle(0, -8, 0, 8, -10, 0);
+            mG.fillStyle(0xffff00, 1);
+            mG.fillEllipse(40, 0, 10, 6);
+
+            const missile = this.add.container(window.innerWidth + 50, y, [mG]);
+            this.physics.world.enable(missile);
+            missile.body.setCircle(10, 15, -10);
+            missile.body.setVelocityX(-350 - Math.random() * 400);
+            missiles.add(missile);
+        }
+
+        function hitMissile(p, m) {
+            this.physics.pause();
+            gameOver = true;
+            this.cameras.main.shake(300, 0.03);
+            document.getElementById('game-over-ui').style.display = 'block';
+        }
+
+        window.addEventListener('resize', () => {
+            game.scale.resize(window.innerWidth, window.innerHeight);
+            warningGraphics.clear();
+            warningGraphics.lineStyle(10, 0xff0000, 1);
+            warningGraphics.strokeRect(5, 5, window.innerWidth - 10, window.innerHeight - 10);
+        });
+    </script>
+</body>
+</html>
